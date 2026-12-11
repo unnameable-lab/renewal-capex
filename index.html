@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水力リニューアル 許容工事費シミュレーター</title>
+<meta name="description" content="停止パターンと目標PIRRから、水力リニューアル工事にかけてよい工事費の上限を逆算する簡易シミュレーター。">
+<meta property="og:title" content="水力リニューアル 許容工事費シミュレーター">
+<meta property="og:description" content="停止パターンと目標PIRRから、かけてよい工事費の上限を逆算します。">
+<meta property="og:image" content="https://unnameable-lab.github.io/renewal-capex/thumb.png">
+<meta property="og:url" content="https://unnameable-lab.github.io/renewal-capex/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="claude:search" content="水力発電所のリニューアル工事で、停止パターンと目標PIRRから許容できる工事費の上限を逆算する計算ツール。左に発電所・停止パターン・売電・財務条件を入力し、右に許容工事費、売電金額、感度表、年度別キャッシュフローが表示される。投資判断用の簡易シミュレーター。">
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--tx:#1d2733;--sub:#5b6b7c;--ac:#0b6bcb;--bd:#d6dde6;--ok:#11845b;--ng:#c0392b;--hl:#eaf3fd}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Yu Gothic UI","Meiryo",sans-serif;background:var(--bg);color:var(--tx);font-size:14px}
+header{background:#0b3d6b;color:#fff;padding:12px 18px}
+header h1{margin:0;font-size:19px}
+header p{margin:4px 0 0;font-size:12px;opacity:.85}
+.wrap{display:grid;grid-template-columns:400px 1fr;gap:14px;padding:14px;max-width:1400px;margin:auto}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 8px;border-left:4px solid var(--ac);padding-left:8px}
+.row{display:grid;grid-template-columns:1fr 130px;gap:6px;align-items:center;margin:5px 0}
+.row label{font-size:13px}
+.row small{display:block;color:var(--sub);font-size:11px}
+input,select{width:100%;padding:5px 6px;border:1px solid var(--bd);border-radius:4px;font-size:13px;text-align:right}
+select{text-align:left}
+input[type=checkbox]{width:auto}
+.months{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:6px}
+.mo{border:1px solid var(--bd);border-radius:4px;padding:3px;text-align:center;font-size:12px}
+.mo input[type=number]{padding:2px;font-size:11px;text-align:center}
+.mo.stop{background:#fdecea;border-color:#e8a59c}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.kpi{background:var(--hl);border-radius:6px;padding:10px}
+.kpi .l{font-size:12px;color:var(--sub)}
+.kpi .v{font-size:22px;font-weight:bold;color:#0b3d6b}
+.kpi .u{font-size:12px;color:var(--sub)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{border:1px solid var(--bd);padding:4px 6px;text-align:right}
+th{background:#eef2f7;text-align:center}
+td.l{text-align:left}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;border-bottom:1px solid var(--bd);padding-top:6px}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:10px;height:100%}
+.bar .b{width:100%;background:#7fb2e5;position:relative}
+.bar .b .lost{position:absolute;top:0;left:0;right:0;background:#e57373}
+.tl{display:flex;gap:2px;flex-wrap:wrap;margin-top:6px}
+.tl div{flex:1 0 22px;min-width:22px;height:26px;border-radius:3px;font-size:10px;display:flex;align-items:center;justify-content:center;color:#fff}
+.tl .s{background:#e8a33c}.tl .f{background:#c0392b}.tl .a{background:#7fb2e5}
+.note{font-size:12px;color:var(--sub);line-height:1.6}
+.btn{background:var(--ac);color:#fff;border:none;border-radius:4px;padding:7px 12px;cursor:pointer;font-size:13px;margin-right:6px}
+.btn.g{background:#6b7b8c}
+.ok{color:var(--ok);font-weight:bold}.ng{color:var(--ng);font-weight:bold}
+.tag{display:inline-block;font-size:11px;background:#fff3cd;border:1px solid #e6c96a;border-radius:3px;padding:0 4px;margin-left:4px}
+details summary{cursor:pointer;font-weight:bold;color:var(--ac)}
+</style>
+</head>
+<body>
+<header>
+<h1>水力発電所 リニューアル／FIT・FIP工事　許容工事費シミュレーター</h1>
+<p>停止パターン（渇水期停止＋通年停止の年）と目標PIRRから「かけてよい工事費の上限」を逆算します。簡易検討用です。</p>
+</header>
+
+<div class="wrap">
+<div>
+ <div class="card">
+  <h2>① 発電所</h2>
+  <div class="note">最大出力とリニューアル後の単価を入力すると計算します。その他は標準値が入っています。</div>
+  <div class="row"><label>発電所名</label><input id="name" style="text-align:left"></div>
+  <div class="row"><label>発電方式</label>
+   <select id="htype"><option value="weir">堰堤式</option><option value="canal">水路式</option><option value="damcanal">ダム水路式</option></select></div>
+  <div class="row"><label>最大出力 [kW]</label><input id="kw" type="number"></div>
+  <div class="row"><label>設備利用率<small>選択または直接入力</small></label>
+   <select id="cfSel">
+    <option value="40">40%（やや低め）</option>
+    <option value="50">50%</option>
+    <option value="60">60%（流れ込み式の目安）</option>
+    <option value="70">70%（流量安定）</option>
+    <option value="custom">直接入力</option>
+   </select></div>
+  <div class="row" id="cfRow" style="display:none"><label>設備利用率 [%]</label><input id="cf" type="number"></div>
+  <div class="row"><label>年間発電量 [MWh/年]<small>自動計算</small></label><input id="eOut" disabled></div>
+ </div>
+
+ <div class="card">
+  <h2>② 停止パターン（工事）</h2>
+  <div class="row"><label>工事年数 [年]<small>1〜40年</small></label><input id="yrs" type="number" min="1" max="40"></div>
+  <div class="row"><label>うち通年停止の年数 [年]<small>1年中発電できない年（工事年数以内）</small></label><input id="full" type="number" min="0"></div>
+  <div class="row"><label>通年停止の時期</label>
+   <select id="fpos"><option value="start">工事の最初</option><option value="mid">工事の中間</option><option value="end">工事の最後</option></select></div>
+  <div class="tl" id="tl"></div>
+  <div class="note">橙＝渇水期のみ停止の年　赤＝通年停止の年</div>
+  <div class="row"><label>停止中の部分運転率 [%]<small>2台中1台運転＝50%、全停止＝0%（渇水期停止に適用）</small></label><input id="part" type="number"></div>
+  <div class="row" id="hdRow"><label>工事中の落差低下率 [%]<small>堰堤工事で貯水位を下げる分。出力は落差にほぼ比例</small></label><input id="hd" type="number"></div>
+  <div class="note" id="hdNote"></div>
+  <div class="note">月別発電量の比率（%）と停止月（チェック＝停止）。停止しない月は通常どおり発電します。</div>
+  <div class="months" id="months"></div>
+  <div class="note" id="shareSum"></div>
+ </div>
+
+ <div class="card">
+  <h2>③ 売電条件</h2>
+  <div class="row"><label>リニューアル後の制度</label>
+   <select id="scheme">
+    <option value="FIT">FIT（固定価格買取）</option>
+    <option value="FIP">FIP（市場価格＋プレミアム）</option>
+    <option value="PPA">制度外（相対契約・市場）</option>
+   </select></div>
+  <div class="row" id="catRow"><label>価格区分（2026年度）<small>選ぶと単価を自動セット</small></label>
+   <select id="cat">
+    <option value="">（手入力）</option>
+    <option value="16">新設・新設相当リプレース 5,000〜30,000kW：16円</option>
+    <option value="9">既設導水路活用型 5,000〜30,000kW：9円</option>
+    <option value="23">新設・新設相当リプレース 1,000〜5,000kW：23円</option>
+    <option value="14">既設導水路活用型 1,000〜5,000kW：14円</option>
+    <option value="29">新設 200〜1,000kW：29円</option>
+    <option value="21">既設導水路活用型 200〜1,000kW：21円</option>
+    <option value="34">新設 200kW未満：34円</option>
+    <option value="25">既設導水路活用型 200kW未満：25円</option>
+   </select></div>
+  <div class="row"><label>リニューアル後の単価 [円/kWh]<small>FIT＝調達価格／FIP＝基準価格／制度外＝売電単価</small></label><input id="pNew" type="number" step="0.1"></div>
+  <div class="row" id="balRow"><label>FIPのバランシング等控除 [円/kWh]</label><input id="bal" type="number" step="0.1"></div>
+  <div class="row"><label>想定市場価格 [円/kWh]<small>JEPX年度平均の目安。FIPは基準価格と高い方で計算</small></label><input id="mkt" type="number" step="0.1"></div>
+  <div class="row"><label>評価期間（工事完了後）[年]</label><input id="period" type="number"></div>
+  <div class="row"><label>現在の売電単価 [円/kWh]<small>工事しない場合</small></label><input id="pCur" type="number" step="0.1"></div>
+  <div class="row"><label>工事中の売電単価 [円/kWh]<small>通常は現在単価と同じ</small></label><input id="pDur" type="number" step="0.1"></div>
+  <div class="row"><label>工事しない場合に運転を続けられる年数 [年]<small>制度外ではこの年数が工事の価値を決める</small></label><input id="contYrs" type="number"></div>
+  <div class="note">※ 1,000kW以上の新規認定はFIPのみ。FIPは簡易的に max(基準価格, 市場価格) − バランシング控除 としています。</div>
+ </div>
+
+ <div class="card">
+  <h2>④ 財務条件</h2>
+  <div class="row"><label>目標PIRR（税引後）[%]</label><input id="irr" type="number" step="0.1"></div>
+  <div class="row"><label>法人実効税率 [%]</label><input id="tax" type="number" step="0.1"></div>
+  <div class="row"><label>減価償却年数 [年]<small>水力発電設備の法定耐用年数 22年</small></label><input id="life" type="number"></div>
+  <div class="row"><label>固定資産税率 [%/年]</label><input id="ptax" type="number" step="0.1"></div>
+  <div class="row"><label>実際の概算工事費 [百万円]<small>入力するとPIRRを判定（任意）</small></label><input id="capex" type="number"></div>
+ </div>
+</div>
+
+<div>
+ <div class="card">
+  <h2>結果：<span id="rName"></span></h2>
+  <div class="big">
+   <div class="kpi"><div class="l">許容工事費（上限）</div><div class="v" id="kCap">-</div><div class="u">百万円（目標PIRRちょうど）</div></div>
+   <div class="kpi"><div class="l">kWあたり許容工事費</div><div class="v" id="kCapKw">-</div><div class="u">千円/kW</div></div>
+   <div class="kpi"><div class="l">工事期間中の減電量（合計）</div><div class="v" id="kLost">-</div><div class="u">MWh</div></div>
+   <div class="kpi"><div class="l">減電による逸失収入（合計）</div><div class="v" id="kLostY2">-</div><div class="u">百万円（税引前）</div></div>
+  </div>
+  <p id="judge" class="note" style="font-size:14px"></p>
+ </div>
+
+ <div class="card">
+  <h2>売電金額の概算</h2>
+  <div class="big">
+   <div class="kpi"><div class="l">年間売電金額（通常時）</div><div class="v" id="rvY">-</div><div class="u">百万円/年（現在単価）</div></div>
+   <div class="kpi"><div class="l">年間売電金額（渇水期停止の年）</div><div class="v" id="rvYc">-</div><div class="u">百万円/年</div></div>
+   <div class="kpi"><div class="l">年間売電金額（通年停止の年）</div><div class="v" id="rvYf">-</div><div class="u">百万円/年</div></div>
+   <div class="kpi"><div class="l">年間売電金額（リニューアル後）</div><div class="v" id="rvYa">-</div><div class="u">百万円/年</div></div>
+   <div class="kpi"><div class="l">月平均売電金額（通常時）</div><div class="v" id="rvM">-</div><div class="u">百万円/月</div></div>
+  </div>
+  <div style="overflow-x:auto;margin-top:8px"><table id="rvTbl"></table></div>
+  <div class="note">売電金額＝発電量×単価（税抜・送電ロスや所内電力は考慮せず）。月別表の「工事中」は渇水期停止の年の値。通年停止の年は全月0です。</div>
+ </div>
+
+ <div class="card">
+  <h2>月別発電量と停止による減電（渇水期停止の年）</h2>
+  <div class="bars" id="bars"></div>
+  <div class="note">青＝発電する分　赤＝停止で失う分</div>
+ </div>
+
+ <div class="card">
+  <h2>停止パターン比較（許容工事費）</h2>
+  <table id="cmp"></table>
+  <div class="note">工事年数を延ばすと、評価期間（工事年数＋完了後の評価期間）も延びる点に注意してください。</div>
+ </div>
+
+ <div class="card">
+  <h2>通年停止の年数 × 時期　感度表（許容工事費 百万円）</h2>
+  <table id="sensF"></table>
+ </div>
+
+ <div class="card">
+  <h2>目標PIRR × 工事年数　感度表（許容工事費 百万円）</h2>
+  <table id="sens"></table>
+  <div class="note">通年停止の年数・時期は入力値のまま（工事年数より長い場合は工事年数に合わせる）。</div>
+ </div>
+
+ <div class="card">
+  <h2>年度別キャッシュフロー（増分・百万円）</h2>
+  <details><summary>表示する</summary><div style="overflow-x:auto"><table id="cfTbl"></table></div></details>
+ </div>
+
+ <div class="card">
+  <h2>発電所一覧</h2>
+  <button class="btn" type="button" id="add">現在の結果を一覧に追加</button>
+  <button class="btn g" type="button" id="csv">CSVをコピー</button>
+  <button class="btn g" type="button" id="clr">一覧をクリア</button>
+  <div style="overflow-x:auto;margin-top:8px"><table id="list"></table></div>
+ </div>
+
+ <div class="card">
+  <h2>計算の考え方</h2>
+  <div class="note">
+  ・「工事する場合」と「工事しない場合」の<b>差額（増分）キャッシュフロー</b>でPIRRを評価します。リニューアル後も出力・効率は変わらない前提です。<br>
+  ・工事中（1〜N年目）：その年に工事しながら発電できる分（通年停止の年は0、渇水期停止の年は停止月を除く）− 工事しない場合の発電（運転継続年数を過ぎたら0）を増分収入とし、工事費は各年均等に支払います。<br>
+  ・完成後（評価期間）：年間発電量 ×（新単価 − 工事しない場合の単価）が増分収入。<br>
+  ・税金：増分収入 − 減価償却（定額）− 固定資産税 に税率をかけます（会社全体で損失を相殺できる前提）。<br>
+  ・許容工事費：目標PIRRで割り引いたNPVが0になる工事費です。<br>
+  ・含めていないもの：借入（EIRR）、物価上昇、市場価格変動、残存価値、維持費の変化、工事中の設備の再劣化。概略比較用です。
+  </div>
+ </div>
+</div>
+</div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const MN=["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
+const POSN={start:"最初",mid:"中間",end:"最後"};
+const PRESETS={
+ new:{name:"",htype:"canal",hd:0,kw:"",cfSel:"60",cf:60,yrs:3,full:0,fpos:"mid",part:50,scheme:"FIP",cat:"",pNew:"",bal:0.5,mkt:11,period:20,pCur:11,pDur:11,contYrs:99,irr:5,tax:30.6,life:22,ptax:1.4,capex:"",
+  share:[6,6,8,11,11,10,11,8,9,8,6,6],stop:[1,1,1,0,0,0,0,0,0,0,1,1]}};
+const mBox=$("months");
+MN.forEach((m,i)=>{
+ const d=document.createElement("div");d.className="mo";d.id="mo"+i;
+ d.innerHTML=`<label><input type="checkbox" id="st${i}"> ${m}</label><input type="number" id="sh${i}" step="0.5">`;
+ mBox.appendChild(d);
+});
+function loadPreset(k){const o=PRESETS[k];if(!o)return;
+ Object.keys(o).forEach(f=>{if(f==="share"||f==="stop")return;const e=$(f);if(e)e.value=o[f];});
+ o.share.forEach((v,i)=>{$("sh"+i).value=v;$("st"+i).checked=!!o.stop[i];});}
+const num=(id,def,min,max)=>{let v=parseFloat($(id).value);if(!isFinite(v))v=def;if(min!=null)v=Math.max(min,v);if(max!=null)v=Math.min(max,v);return v;};
+const fmt=(v,d=0)=>isFinite(v)?v.toLocaleString("ja-JP",{minimumFractionDigits:d,maximumFractionDigits:d}):"-";
+
+function params(){
+ const cfSel=$("cfSel").value;
+ $("cfRow").style.display=cfSel==="custom"?"grid":"none";
+ const cf=cfSel==="custom"?num("cf",60,0,100):parseFloat(cfSel);
+ const sh=MN.map((_,i)=>num("sh"+i,0,0));
+ const tot=sh.reduce((a,b)=>a+b,0)||1;
+ const stop=MN.map((_,i)=>$("st"+i).checked);
+ const scheme=$("scheme").value;
+ const htype=$("htype").value;
+ $("hdRow").style.display=htype==="canal"?"none":"grid";
+ $("balRow").style.display=scheme==="FIP"?"grid":"none";
+ $("catRow").style.display=scheme==="PPA"?"none":"grid";
+ const hd=htype==="canal"?0:num("hd",0,0,100)/100;
+ const partIn=num("part",0,0,100)/100;
+ const base=num("pNew",0,0),mkt=num("mkt",0,0);
+ const yrs=Math.round(num("yrs",3,1,40));
+ return{name:$("name").value||"発電所",kw:num("kw",0,0),cf:cf/100,share:sh.map(s=>s/tot),rawTot:tot,stop,
+  yrs,full:Math.round(num("full",0,0,40)),fpos:$("fpos").value,part:partIn*(1-hd),partIn,hd,scheme,
+  pNew:scheme==="FIP"?Math.max(base,mkt)-num("bal",0,0):base,pBase:base,mkt,
+  period:Math.round(num("period",20,1,40)),
+  pCur:num("pCur",0,0),pDur:num("pDur",0,0),contYrs:num("contYrs",99,0),
+  irr:num("irr",5,-50,50)/100,tax:num("tax",30,0,60)/100,life:Math.max(1,Math.round(num("life",22,1,60))),ptax:num("ptax",0,0,10)/100,
+  capex:parseFloat($("capex").value)};
+}
+function fullN(p){return Math.min(p.full,p.yrs);}
+function isFull(p,t){const f=fullN(p);if(f<=0)return false;
+ const s=p.fpos==="start"?1:p.fpos==="end"?p.yrs-f+1:Math.floor((p.yrs-f)/2)+1;return t>=s&&t<s+f;}
+function lostRatio(p){let s=0;p.stop.forEach((st,i)=>{if(st)s+=p.share[i];});return s*(1-p.part);}
+function cash(p,C){
+ const E=p.kw*p.cf*8760, lostS=E*lostRatio(p), cf=[], rows=[];let lostTot=0;
+ for(let t=1;t<=p.yrs;t++){
+  const full=isFull(p,t), gen=full?0:E-lostS; lostTot+=E-gen;
+  const woRev=t<=p.contYrs?E*p.pCur:0;
+  const rev=(gen*p.pDur-woRev)/1e6, pay=C/p.yrs, tx=p.tax*rev, c=rev-pay-tx;
+  cf.push(c);rows.push({t,full,rev,pay,dep:0,pt:0,tx,c});
+ }
+ const dep=C/p.life;
+ for(let k=1;k<=p.period;k++){
+  const t=p.yrs+k, wo=t<=p.contYrs?p.pCur:0, rev=E*(p.pNew-wo)/1e6;
+  const d=k<=p.life?dep:0, book=Math.max(0,C-dep*(k-1)), pt=p.ptax*book;
+  const tx=p.tax*(rev-d-pt), c=rev-pt-tx;
+  cf.push(c);rows.push({t,full:false,rev,pay:0,dep:d,pt,tx,c});
+ }
+ return{cf,rows,E,lostS,lostTot};
+}
+const npv=(cf,r)=>cf.reduce((a,c,i)=>a+c/Math.pow(1+r,i+1),0);
+function allow(p){
+ const n0=npv(cash(p,0).cf,p.irr), n1=npv(cash(p,1).cf,p.irr), sl=n1-n0;
+ if(n0<=0||sl>=0)return 0;return -n0/sl;
+}
+function irrOf(cf){
+ let lo=-0.99,hi=1,f=r=>npv(cf,r);
+ if(f(lo)*f(hi)>0)return NaN;
+ for(let i=0;i<200;i++){const m=(lo+hi)/2;if(f(lo)*f(m)<=0)hi=m;else lo=m;}
+ return (lo+hi)/2;
+}
+function revenue(p){
+ const E=p.kw*p.cf*8760;
+ let h="<tr><th>月</th><th>比率</th><th>発電量 通常 MWh</th><th>売電 通常 百万円</th><th>発電量 渇水期停止年 MWh</th><th>売電 渇水期停止年 百万円</th><th>売電 リニューアル後 百万円</th></tr>";
+ const T=[0,0,0,0,0];
+ p.share.forEach((sh,i)=>{
+  const e=E*sh, ec=p.stop[i]?e*p.part:e;
+  const r=[e/1000,e*p.pCur/1e6,ec/1000,ec*p.pDur/1e6,e*p.pNew/1e6];
+  r.forEach((v,k)=>T[k]+=v);
+  h+=`<tr${p.stop[i]?' style="background:#fdecea"':''}><td>${i+1}月${p.stop[i]?"（停止）":""}</td><td>${fmt(sh*100,1)}%</td><td>${fmt(r[0])}</td><td>${fmt(r[1],1)}</td><td>${fmt(r[2])}</td><td>${fmt(r[3],1)}</td><td>${fmt(r[4],1)}</td></tr>`;
+ });
+ h+=`<tr style="font-weight:bold;background:#eef2f7"><td>年間</td><td>100%</td><td>${fmt(T[0])}</td><td>${fmt(T[1],1)}</td><td>${fmt(T[2])}</td><td>${fmt(T[3],1)}</td><td>${fmt(T[4],1)}</td></tr>`;
+ $("rvTbl").innerHTML=h;
+ $("rvY").textContent=fmt(T[1],0);$("rvYc").textContent=fmt(T[3],0);$("rvYf").textContent=fullN(p)>0?"0":"—";
+ $("rvYa").textContent=fmt(T[4],0);$("rvM").textContent=fmt(T[1]/12,1);
+}
+let last=null;const list=[];
+function run(){
+ const p=params();
+ $("hdNote").textContent=p.hd>0?`渇水期停止月の発電割合＝部分運転率 ${fmt(p.partIn*100,0)}% ×（1−落差低下 ${fmt(p.hd*100,0)}%）＝ ${fmt(p.part*100,0)}%`:"";
+ $("shareSum").textContent=`比率合計：${fmt(p.rawTot,1)}%（100でなくても自動で按分）`;
+ MN.forEach((_,i)=>$("mo"+i).classList.toggle("stop",p.stop[i]));
+ let tl="";for(let t=1;t<=p.yrs;t++)tl+=`<div class="${isFull(p,t)?"f":"s"}" title="${t}年目">${t}</div>`;
+ $("tl").innerHTML=tl;
+ const r=cash(p,0), A=allow(p);
+ $("eOut").value=fmt(r.E/1000,0);
+ $("rName").textContent=p.name;
+ $("kCap").textContent=fmt(A,0);
+ $("kCapKw").textContent=p.kw>0?fmt(A*1e6/p.kw/1000,0):"-";
+ $("kLost").textContent=fmt(r.lostTot/1000,0);
+ $("kLostY2").textContent=fmt(r.lostTot*p.pDur/1e6,0);
+ let j;
+ if(p.kw<=0||p.pBase<=0) j='<span class="ng">最大出力とリニューアル後の単価を入力してください。</span>';
+ else if(A<=0&&p.scheme==="FIP"&&p.pBase<=p.mkt) j=`<span class="ng">FIP基準価格（${fmt(p.pBase,1)}円）が想定市場価格（${fmt(p.mkt,1)}円）以下のため、プレミアムが出ません。「工事しない場合に運転を続けられる年数」を短くして確認してください。</span>`;
+ else if(A<=0) j=`<span class="ng">工事による増収がないため、目標PIRR ${fmt(p.irr*100,1)}% を満たす工事費の余地がありません。「工事しない場合に運転を続けられる年数」を確認してください。</span>`;
+ else j=`目標PIRR ${fmt(p.irr*100,1)}% を確保するには、工事費を <b>${fmt(A,0)} 百万円以下</b>に収める必要があります（年あたり約 ${fmt(A/p.yrs,0)} 百万円）。`;
+ if(p.full>p.yrs) j+=`<br><span class="ng">通年停止の年数が工事年数を超えているため、工事年数（${p.yrs}年）で計算しています。</span>`;
+ if(isFinite(p.capex)&&p.capex>0){
+  const ir=irrOf(cash(p,p.capex).cf);
+  j+=`<br>概算工事費 ${fmt(p.capex,0)} 百万円 の場合 → PIRR <b>${isFinite(ir)?fmt(ir*100,2)+"%":"算定不能"}</b>　`+
+   (isFinite(ir)&&ir>=p.irr?'<span class="ok">目標達成</span>':'<span class="ng">目標未達</span>');
+ }
+ $("judge").innerHTML=j;
+ revenue(p);
+ const mx=Math.max(...p.share,0.0001);
+ $("bars").innerHTML=p.share.map((s,i)=>{const h=s/mx*100,l=p.stop[i]?(1-p.part)*100:0;
+  return `<div class="bar"><div class="b" style="height:${h}%"><div class="lost" style="height:${l}%"></div></div>${i+1}</div>`;}).join("");
+ const sc=[["入力した条件",{}],["通年停止なし",{full:0}],["通年停止 1年",{full:1}],["通年停止 2年",{full:2}],["通年停止 3年",{full:3}],["通年停止 5年",{full:5}],["通年停止 7年",{full:7}],
+  ["7年間（通年停止は入力値）",{yrs:7}],["15年間（通年停止は入力値）",{yrs:15}],["25年間（通年停止は入力値）",{yrs:25}],
+  ["工事しないと5年後に運転不能",{contYrs:5}],["工事しないと10年後に運転不能",{contYrs:10}],["工事しないと20年後に運転不能",{contYrs:20}]];
+ let h="<tr><th>パターン</th><th>工事年数</th><th>うち通年停止</th><th>工事中の減電 MWh</th><th>許容工事費 百万円</th><th>差（入力条件比）</th></tr>";
+ sc.forEach(([n,o])=>{const q=Object.assign({},p,o),a=allow(q),lo=cash(q,0).lostTot;
+  h+=`<tr><td class="l">${n}</td><td>${q.yrs}</td><td>${fullN(q)}年（${POSN[q.fpos]}）</td><td>${fmt(lo/1000,0)}</td><td>${fmt(a,0)}</td><td>${fmt(a-A,0)}</td></tr>`;});
+ $("cmp").innerHTML=h;
+ const fs=[0,1,2,3,5,7,10],ps=["start","mid","end"];
+ let f="<tr><th>通年停止＼時期</th>"+ps.map(x=>`<th>工事の${POSN[x]}</th>`).join("")+"</tr>";
+ fs.forEach(n=>{f+=`<tr><th>${n}年</th>`+ps.map(x=>{const q=Object.assign({},p,{full:n,fpos:x});
+  const hl=(n===fullN(p)&&x===p.fpos)?' style="background:#fff3cd;font-weight:bold"':"";return `<td${hl}>${fmt(allow(q),0)}</td>`;}).join("")+"</tr>";});
+ $("sensF").innerHTML=f;
+ const irrs=[3,4,5,6,7,8],ys=[1,3,5,7,10,15,20,25,30];
+ let s="<tr><th>工事年数＼目標PIRR</th>"+irrs.map(x=>`<th>${x}%</th>`).join("")+"</tr>";
+ ys.forEach(y=>{s+=`<tr><th>${y}年</th>`+irrs.map(x=>{const q=Object.assign({},p,{yrs:y,irr:x/100}),a=allow(q);
+  const hl=(y===p.yrs&&Math.abs(x/100-p.irr)<1e-9)?' style="background:#fff3cd;font-weight:bold"':"";return `<td${hl}>${fmt(a,0)}</td>`;}).join("")+"</tr>";});
+ $("sens").innerHTML=s;
+ let c="<tr><th>年</th><th>増分収入</th><th>工事費</th><th>減価償却</th><th>固定資産税</th><th>法人税等</th><th>増分CF</th></tr>";
+ cash(p,A).rows.forEach(x=>{const lab=x.t<=p.yrs?(x.full?"（通年停止）":"（渇水期停止）"):"";
+  c+=`<tr${x.full?' style="background:#fdecea"':''}><td>${x.t}${lab}</td><td>${fmt(x.rev,1)}</td><td>${fmt(-x.pay,1)}</td><td>${fmt(x.dep,1)}</td><td>${fmt(-x.pt,1)}</td><td>${fmt(-x.tx,1)}</td><td>${fmt(x.c,1)}</td></tr>`;});
+ $("cfTbl").innerHTML=c+'<tr><td colspan="7" class="l">※ 工事費＝許容工事費（上限）で計算</td></tr>';
+ last={name:p.name,kw:p.kw,cf:p.cf*100,scheme:p.scheme,yrs:p.yrs,full:fullN(p)+"年"+POSN[p.fpos],part:p.part*100,stop:MN.filter((_,i)=>p.stop[i]).join("・"),irr:p.irr*100,A,perkw:p.kw>0?A*1e3/p.kw:0};
+}
+function drawList(){
+ let h="<tr><th>発電所</th><th>kW</th><th>利用率</th><th>制度</th><th>工事年数</th><th>通年停止</th><th>停止月</th><th>停止中発電</th><th>目標PIRR</th><th>許容工事費 百万円</th><th>千円/kW</th></tr>";
+ list.forEach(x=>{h+=`<tr><td class="l">${x.name}</td><td>${fmt(x.kw)}</td><td>${fmt(x.cf)}%</td><td>${x.scheme}</td><td>${x.yrs}</td><td>${x.full}</td><td class="l">${x.stop}</td><td>${fmt(x.part)}%</td><td>${fmt(x.irr,1)}%</td><td>${fmt(x.A)}</td><td>${fmt(x.perkw)}</td></tr>`;});
+ $("list").innerHTML=list.length?h:'<tr><td class="l">まだ追加されていません</td></tr>';
+}
+$("add").addEventListener("click",()=>{if(last){list.push(Object.assign({},last));drawList();}});
+$("clr").addEventListener("click",()=>{list.length=0;drawList();});
+$("csv").addEventListener("click",()=>{
+ const t=["発電所,kW,設備利用率%,制度,工事年数,通年停止,停止月,停止中発電%,目標PIRR%,許容工事費百万円,千円/kW"].concat(
+  list.map(x=>[x.name,x.kw,x.cf,x.scheme,x.yrs,x.full,x.stop,x.part,x.irr,x.A.toFixed(0),x.perkw.toFixed(0)].join(","))).join("\n");
+ const b=$("csv"),done=m=>{b.textContent=m;setTimeout(()=>b.textContent="CSVをコピー",2000);};
+ try{navigator.clipboard.writeText(t).then(()=>done("コピーしました"),()=>done("コピーできませんでした"));}catch(e){done("コピーできませんでした");}
+});
+$("cat").addEventListener("change",e=>{if(e.target.value)$("pNew").value=e.target.value;run();});
+document.querySelectorAll("input,select").forEach(e=>{if(e.id==="cat")return;e.addEventListener("input",run);e.addEventListener("change",run);});
+loadPreset("new");run();drawList();
+})();
+</script>
+</body>
+</html>
